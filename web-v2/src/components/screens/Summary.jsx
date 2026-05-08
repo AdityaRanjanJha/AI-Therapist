@@ -6,6 +6,7 @@ import {
   Sparkles,
   ImageIcon,
   Download,
+  FileText,
   RotateCcw,
   ShieldAlert,
   Camera as CameraIcon,
@@ -17,6 +18,8 @@ import { FlowStepper } from '../FlowStepper';
 import { computeIntegratedRisk, DSM_COLORS } from '@/utils/symptomScoring';
 import { isNegativeEmotion, summarizeFacialSignals, toDisplayEmotion } from '@/utils/emotionAnalysis';
 import { generateEmotionAnalysis, getApiKey } from '@/services/geminiApi';
+import { ClinicalReportView } from '@/components/clinicalReport/ClinicalReportView';
+import { normalizeClinicalReport } from '@/utils/clinicalReport/normalizeClinicalReport';
 import { cn, RISK_COLORS } from '@/lib/utils';
 
 const RISK_BG = {
@@ -73,24 +76,21 @@ export function Summary({
   finalCombinedJson,
   onRestart,
   onExport,
+  onExportClinicalReport,
 }) {
   const [aiAnalysis, setAiAnalysis] = useState('');
   const [isGeneratingAnalysis, setIsGeneratingAnalysis] = useState(false);
 
   const geminiApiKey = getApiKey();
+  const aiUnavailableMessage =
+    'AI analysis is unavailable: no Gemini API key was found. Add VITE_GEMINI_API_KEY to your .env to enable.';
+  const displayedAiAnalysis = finalReportText || aiAnalysis || (!geminiApiKey ? aiUnavailableMessage : '');
 
   useEffect(() => {
-    if (finalReportText) {
-      setAiAnalysis(finalReportText);
-      return;
-    }
+    if (finalReportText) return;
     if (!answers || answers.length === 0) return;
-    if (!geminiApiKey) {
-      setAiAnalysis(
-        'AI analysis is unavailable: no Gemini API key was found. Add VITE_GEMINI_API_KEY to your .env to enable.'
-      );
-      return;
-    }
+    if (!geminiApiKey) return;
+
     let cancelled = false;
     (async () => {
       setIsGeneratingAnalysis(true);
@@ -126,6 +126,44 @@ export function Summary({
     () => finalCombinedJson?.facialSummary || summarizeFacialSignals(answers, photoAnalysisResults),
     [finalCombinedJson, answers, photoAnalysisResults]
   );
+
+  const clinicalReport = useMemo(() => {
+    const basePayload =
+      finalCombinedJson || {
+        timestamp: new Date().toISOString(),
+        answers,
+        photoAnalysisResults,
+        freeSpeechResults,
+        voiceSymptomResults,
+        patientMeta: {
+          uhid: patientMeta?.uhid || null,
+          uhidProvided: Boolean(patientMeta?.uhid),
+          uhidSkipped: Boolean(patientMeta?.skipped),
+          storage: 'not persisted by this app',
+        },
+        facialSummary,
+        aiReport: finalReportText || aiAnalysis || null,
+      };
+
+    return normalizeClinicalReport({
+      ...basePayload,
+      aiReport: basePayload.aiReport || finalReportText || aiAnalysis || null,
+    });
+  }, [
+    answers,
+    aiAnalysis,
+    facialSummary,
+    finalCombinedJson,
+    finalReportText,
+    freeSpeechResults,
+    patientMeta,
+    photoAnalysisResults,
+    voiceSymptomResults,
+  ]);
+
+  const handleClinicalReportExport = () => {
+    onExportClinicalReport?.(clinicalReport);
+  };
 
   const photoData = useMemo(() => {
     if (!photoAnalysisResults || photoAnalysisResults.length === 0) {
@@ -273,15 +311,20 @@ export function Summary({
             UHID: {patientMeta?.uhid ? patientMeta.uhid : 'Skipped'} · no patient record is stored by this app.
           </p>
         </div>
-        <div className="flex gap-2 flex-wrap">
+        <div className="flex gap-2 flex-wrap" aria-label="Report actions">
+          <Button onClick={handleClinicalReportExport} disabled={!clinicalReport}>
+            <FileText className="h-4 w-4" /> Export Clinical Report
+          </Button>
+          <Button variant="secondary" onClick={onExport}>
+            <Download className="h-4 w-4" /> Export JSON
+          </Button>
           <Button variant="secondary" onClick={onRestart}>
             <RotateCcw className="h-4 w-4" /> Start new session
           </Button>
-          <Button onClick={onExport}>
-            <Download className="h-4 w-4" /> Export full JSON
-          </Button>
         </div>
       </header>
+
+      <ClinicalReportView report={clinicalReport} />
 
       <motion.section
         initial={{ opacity: 0, y: 10 }}
@@ -433,9 +476,9 @@ export function Summary({
             <span className="inline-block h-2 w-2 rounded-full bg-[#a8d8c8] animate-pulse" />
             Generating your personalised analysis…
           </div>
-        ) : aiAnalysis ? (
+        ) : displayedAiAnalysis ? (
           <div className="text-[15px] leading-[1.85] whitespace-pre-wrap text-white/90">
-            {aiAnalysis}
+            {displayedAiAnalysis}
           </div>
         ) : (
           <p className="text-[15px] leading-relaxed text-white/80">

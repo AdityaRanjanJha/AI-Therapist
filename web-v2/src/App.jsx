@@ -10,6 +10,7 @@ import { QuestionScreen } from './components/screens/QuestionScreen';
 import { Summary } from './components/screens/Summary';
 import { generateEmotionAnalysis, getApiKey } from './services/geminiApi';
 import { summarizeFacialSignals } from './utils/emotionAnalysis';
+import { exportClinicalReport } from './utils/clinicalReport/exportClinicalReport';
 import questionsData from './data/questions.json';
 
 const APP_STATES = {
@@ -246,6 +247,14 @@ export default function App() {
     }
   }, [answers, finalCombinedJson, finalReportText, freeSpeechResults, photoAnalysisResults, voiceSymptomResults, patientMeta]);
 
+  const handleExportClinicalReport = useCallback((clinicalReport) => {
+    try {
+      exportClinicalReport(clinicalReport);
+    } catch {
+      alert('Failed to open the clinical report export. Please try again.');
+    }
+  }, []);
+
   const getProgress = () => {
     switch (currentState) {
       case APP_STATES.INTRO:
@@ -323,6 +332,7 @@ export default function App() {
             finalCombinedJson={finalCombinedJson}
             onRestart={handleRestart}
             onExport={handleExport}
+            onExportClinicalReport={handleExportClinicalReport}
           />
         )}
       </AppShell>
